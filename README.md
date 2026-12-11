@@ -121,43 +121,96 @@ The evidence pool is built from Wikipedia article text and associated images. Th
 | `final-merger.ipynb` | Finds the B0–B4 worker CSV files in Kaggle input datasets, merges batches, removes duplicate question/image rows, computes aggregate metrics, and writes the final benchmark CSV. |
 | `README.md` | Project overview, method, experiment notes, and instructions. |
 
-The worker notebook embeds the consolidated `core_mmrag.py` source as Base64 and writes it into the Kaggle working directory. It also expects the source dataset `appyshek/core-mmrag-full-code` to be attached as a Kaggle input at the path configured in the notebook. The generated core file is therefore not a separate tracked repository file in the uploaded notebook set.
+The worker notebook expects the Kaggle dataset `appyshek/core-mmrag-full-code` to be attached as an input. It reads the consolidated `core_mmrag.py` and `requirements_colab.txt` from that dataset, copies/patches the core implementation in the Kaggle working directory, and runs the experiment there. The generated working copy is not a separate tracked file in this GitHub repository.
 
-## Experimental setup and execution
+## Run the notebooks
 
-The reported experiment used a Kaggle environment with an **NVIDIA Tesla T4 GPU (16 GB VRAM)** and CPU-based FAISS indexing. The Qwen2.5-VL model was loaded with 4-bit NF4 quantization to fit the available GPU memory.
+The notebooks are designed for **Kaggle**, not as a one-command local run. They expect Kaggle input datasets, a GPU runtime for the vision-language model, and network access to download the validation data, model weights, and images.
 
-### Run the worker notebook
+### A. Prepare Kaggle
 
-1. Upload or push this repository to GitHub.
-2. Open `worker-notebook-7b (2).ipynb` in Kaggle.
-3. Attach the required Kaggle dataset `appyshek/core-mmrag-full-code` as an input, or update `PROJECT_SOURCE` in the notebook to point to your own copy of the required source dataset.
-4. Confirm that the E-VQA validation data and any required Kaggle credentials/access are available.
-5. Review `BATCH_START`, `BATCH_END`, `TOP_K`, and `RUN_BASELINES` in the setup cells before execution.
-6. Run the notebook from top to bottom. It prepares the batch, downloads query images, builds the Wikipedia evidence pool and SigLIP2/FAISS index, and runs the configured experiment.
-7. The B4 workflow includes a one-row smoke-test stage before the batch experiment. Inspect the smoke-test trace and checks before relying on the subsequent experiment output.
-8. Export the generated result CSV/metrics files so they can be attached as Kaggle input datasets for the merger notebook.
+1. Sign in to [Kaggle](https://www.kaggle.com/).
+2. Open the uploaded `worker-notebook-7b (2).ipynb` notebook (or create a new Kaggle notebook and import this file).
+3. In the notebook's **Add Input** panel, attach the project-source dataset:
+   - `appyshek/core-mmrag-full-code`
+   - The notebook expects the folder `student_core_project` inside this dataset. It must contain `core_mmrag.py` and `requirements_colab.txt`.
+4. Make sure your Kaggle account can access the required source dataset and that the notebook has Internet enabled where Kaggle permits it. The notebook downloads the E-VQA validation CSV and query/evidence images during execution.
+5. Select a GPU accelerator, preferably **NVIDIA Tesla T4 (16 GB)** to match the reported environment. Availability depends on Kaggle account quotas and current platform limits.
 
-**Important:** The notebook currently sets `RUN_BASELINES = False`, so B0–B3 are skipped unless you deliberately enable them. The notebook's batch settings and comments have evolved during experimentation; check the actual configured values and output row counts before describing a run as a 20-row or 200-row experiment.
+### B. Configure the worker notebook
 
-### Run the final merger notebook
+Before running all cells, review the configuration cells near the beginning of `worker-notebook-7b (2).ipynb`.
 
-1. Upload the exported worker result CSV files to one or more Kaggle datasets.
-2. Attach all relevant result datasets as inputs to `final-merger.ipynb`.
-3. Run the notebook.
-4. It searches `/kaggle/input` for files matching `B0_*.csv` through `B4_*.csv`, merges valid files, deduplicates on `row_id` and `question` where those columns exist, and evaluates each method.
-5. The merged per-method CSVs and `FINAL_MASTER_BENCHMARK_TABLE.csv` are written under `/kaggle/working`.
+The current notebook defaults include:
 
-### Runtime dependencies
-
-The embedded core imports the following main Python packages:
-
-```bash
-pip install torch transformers accelerate bitsandbytes \
-    qwen-vl-utils faiss-cpu numpy pandas pillow tqdm requests
+```python
+BATCH_START = 600
+BATCH_END = 800
+MEMBER_TAG = "lead_batch_1400_1600"
+TOP_K = 5
+RUN_BASELINES = False
 ```
 
-Install a PyTorch build compatible with the CUDA runtime of the Kaggle environment. The worker notebook also uses the Kaggle environment and its available dataset/API access. Model downloads require access to the Hugging Face model repository.
+- `BATCH_START` and `BATCH_END` select the slice of the shuffled iNaturalist validation rows assigned to this worker. For a different worker or a fresh run, change them to the intended non-overlapping range.
+- Set `MEMBER_TAG` to a unique, descriptive label for the output batch. Keep it consistent with the range you are running; the current default tag text does not match the `600–800` range.
+- `TOP_K` controls the number of retrieved candidates considered by the Fast Cascade stage.
+- `RUN_BASELINES` is currently `False`. With this setting, B0–B3 execution cells are skipped. Set it to `True` only if you intend to run those baseline experiments as well and have checked their runtime and GPU requirements.
+
+**Important implementation note:** the notebook's batch cell sets `PILOT_N = BATCH_END - BATCH_START`, overriding the earlier initial value of `20`. With the checked-in defaults (`600` and `800`), the worker processes a 200-row slice. Some output filenames still contain `_20`; do not assume the suffix is the actual number of processed rows. Check the printed row count and the generated CSV before reporting the run size.
+
+### C. Execute the worker notebook
+
+1. Run the notebook from the first cell, in order. Do not skip setup cells: they install packages from the attached project's `requirements_colab.txt`, download `val.csv`, validate the required E-VQA columns, select the iNaturalist rows, and prepare query images.
+2. Continue through the evidence-pool and retrieval preparation cells. These create the batch manifest, Wikipedia evidence data, and SigLIP2/FAISS index inputs.
+3. The notebook copies and patches the project core implementation in the Kaggle working directory, then checks implementation invariants.
+4. Run the B4 smoke-test cell and inspect its trace and checks before running the batch experiment. **The current notebook prints the smoke-test checks, but the exception that would stop execution on failed checks is commented out.** Treat a failed check as a reason to stop and investigate rather than continuing.
+5. Run the B4 experiment cell. It invokes `core_mmrag.py` in `cascade_ctsa` mode with `TOP_K` and the configured `PILOT_N`.
+6. Inspect the generated CSV, trace, and metrics under `/kaggle/working/student_core/results/`.
+7. Run the result-packaging/export cells at the end if you need to download the worker outputs or publish them as a Kaggle dataset. The notebook creates a ZIP under `/kaggle/working` and includes Kaggle dataset-upload code; review the target dataset name and your Kaggle credentials before using the upload cell.
+
+Typical worker artifacts are written under:
+
+```text
+/kaggle/working/
+├── student_core_project/
+│   └── core_mmrag.py
+└── student_core/
+    ├── data/
+    │   ├── val.csv
+    │   ├── evqa_subset_inat20.csv
+    │   ├── inat20_image_manifest.csv
+    │   ├── evqa_manifest.csv
+    │   ├── evidence_pilot.jsonl
+    │   └── siglip_index_pilot/
+    └── results/
+        ├── B4_cascade_ctsa_20.csv
+        └── B4_trace_row_0.json
+```
+
+The exact files present depend on which cells and experiment modes you run.
+
+### D. Run the final merger notebook
+
+`final-merger.ipynb` combines worker CSV outputs; it does not run the VLM or recreate missing worker experiments.
+
+1. Open `final-merger.ipynb` in Kaggle.
+2. Use **Add Input** to attach every Kaggle dataset containing the worker result CSVs you want to include. The merger searches recursively under `/kaggle/input` for filenames matching `B0_*.csv`, `B1_*.csv`, ..., `B4_*.csv`.
+3. Make sure the attached files are real result CSVs with the expected prediction columns (including `internal_answer`, `final_answer`, and `gold_answer`). The notebook ignores smoke-test/master files and skips dummy placeholder rows.
+4. Run the notebook from top to bottom.
+5. Review the merged row counts and benchmark table. The notebook deduplicates using `row_id` and `question` when both columns are present.
+6. Download the outputs from the Kaggle `/kaggle/working` panel:
+   - `B0_MASTER_MERGED_<N>.csv` through `B4_MASTER_MERGED_<N>.csv` for each method found.
+   - `FINAL_MASTER_BENCHMARK_TABLE.csv` for the combined comparison.
+
+If a method's CSV is not attached, the merger reports that no file was found for that method and omits it from the final table. Attach all intended worker batches before treating the result as a full-dataset benchmark.
+
+### E. Running locally
+
+A direct local run is **not currently documented as a supported path** by these notebooks. They use Kaggle-specific paths such as `/kaggle/input` and `/kaggle/working`, and the worker expects an external Kaggle project-source dataset. To run outside Kaggle, you would first need to obtain the source dataset, adapt those paths, configure a compatible GPU/CUDA environment and model access, and provide the required E-VQA/iNaturalist and Wikipedia-derived data. The package list is supplied by the external `requirements_colab.txt`; the notebook does not provide a standalone, repository-root `requirements.txt`.
+
+### Runtime dependencies and environment
+
+The worker installs packages from `requirements_colab.txt` in the attached Kaggle project-source dataset. The implementation uses Python, PyTorch, Hugging Face Transformers, Qwen2.5-VL, SigLIP2, FAISS, bitsandbytes, pandas, NumPy, and image/data download utilities. Use the requirements file from the source dataset rather than assuming a hand-written package list will exactly reproduce the notebook environment.
 
 ## Reported results
 
@@ -173,7 +226,9 @@ The project report presents the following aggregate results over **1,597 evaluat
 
 According to the report, B4 achieved the highest Strict Exact Match and Token F1 among the evaluated configurations. It also reported a **29.68% error recovery rate**, a **2.44% parametric regression rate**, and **19.35% CTSA contradiction resolution**.
 
-These are the results reported in the project thesis/presentation. They should not be treated as a direct leaderboard comparison with the original CoRe-MMRAG paper, because the implementation, model/retriever setup, training procedure, compute budget, and evaluation setup differ.
+These are the results reported in the project thesis/presentation. They are not automatically reproduced by running the checked-in worker notebook with its default settings: the current notebook defaults to `RUN_BASELINES = False` and runs a configurable worker batch. In addition, some notebook cells contain restored/historical baseline metric files and placeholder CSV-generation logic. For a fresh, reproducible B0–B4 comparison, verify that each method was genuinely executed and that the merger is using genuine row-level outputs from all intended batches.
+
+They should not be treated as a direct leaderboard comparison with the original CoRe-MMRAG paper, because the implementation, model/retriever setup, training procedure, compute budget, and evaluation setup differ.
 
 ## Evaluation metrics
 
