@@ -121,7 +121,7 @@ The evidence pool is built from Wikipedia article text and associated images. Th
 | `final-merger.ipynb` | Finds the B0–B4 worker CSV files in Kaggle input datasets, merges batches, removes duplicate question/image rows, computes aggregate metrics, and writes the final benchmark CSV. |
 | `README.md` | Project overview, method, experiment notes, and instructions. |
 
-The worker notebook expects the Kaggle dataset `appyshek/core-mmrag-full-code` to be attached as an input. It reads the consolidated `core_mmrag.py` and `requirements_colab.txt` from that dataset, copies/patches the core implementation in the Kaggle working directory, and runs the experiment there. The generated working copy is not a separate tracked file in this GitHub repository.
+The worker notebook expects a supporting Kaggle dataset to be attached as an input. The supplied `Project_Support_folder.zip` contains a `student_core_project/` folder with the project support files, including `requirements_colab.txt`, the source-code folder, documentation, and a supporting notebook. In the worker notebook currently committed here, the consolidated `core_mmrag.py` is embedded in the notebook itself; the external Kaggle dataset is specifically read to install the packages listed in `student_core_project/requirements_colab.txt`. The notebook writes its working copy of the core implementation under `/kaggle/working/student_core_project/`.
 
 ## Run the notebooks
 
@@ -131,11 +131,32 @@ The notebooks are designed for **Kaggle**, not as a one-command local run. They 
 
 1. Sign in to [Kaggle](https://www.kaggle.com/).
 2. Open the uploaded `worker-notebook-7b (2).ipynb` notebook (or create a new Kaggle notebook and import this file).
-3. In the notebook's **Add Input** panel, attach the project-source dataset:
-   - `appyshek/core-mmrag-full-code`
-   - The notebook expects the folder `student_core_project` inside this dataset. It must contain `core_mmrag.py` and `requirements_colab.txt`.
-4. Make sure your Kaggle account can access the required source dataset and that the notebook has Internet enabled where Kaggle permits it. The notebook downloads the E-VQA validation CSV and query/evidence images during execution.
-5. Select a GPU accelerator, preferably **NVIDIA Tesla T4 (16 GB)** to match the reported environment. Availability depends on Kaggle account quotas and current platform limits.
+3. Create your own Kaggle dataset for the support files:
+   - Download `Project_Support_folder.zip` shared with you.
+   - Extract the ZIP on your computer. It contains the folder `student_core_project/`.
+   - On Kaggle, choose **Create → New Dataset**, then upload the extracted `student_core_project` folder while preserving its folder name and internal structure. Do not upload only the ZIP if that leaves the notebook unable to see the extracted folder and files.
+   - Give the dataset a clear name, for example `core-mmrag-full-code`, and publish/create it.
+4. Copy the URL of the Kaggle dataset you created. It will look similar to:
+   `https://www.kaggle.com/datasets/<your-kaggle-username>/core-mmrag-full-code`
+5. In your Kaggle worker notebook, open the setup cell and replace the existing `appyshek/core-mmrag-full-code` owner/dataset slug with your own Kaggle username and dataset slug. For example:
+
+   ```python
+   PROJECT_SOURCE = Path(
+       "/kaggle/input/datasets/<your-kaggle-username>/core-mmrag-full-code/student_core_project"
+   )
+   ```
+
+   Use the actual folder path shown under **Add Input** in your Kaggle notebook if Kaggle displays a different path.
+6. In the notebook's **Add Input** panel, attach the support dataset you just created. Confirm that this path exists:
+
+   ```text
+   /kaggle/input/datasets/<your-kaggle-username>/core-mmrag-full-code/student_core_project/requirements_colab.txt
+   ```
+
+7. Make sure your Kaggle account can access the support dataset and that the notebook has Internet enabled where Kaggle permits it. The notebook downloads the E-VQA validation CSV and query/evidence images during execution.
+8. Select a GPU accelerator, preferably **NVIDIA Tesla T4 (16 GB)** to match the reported environment. Availability depends on Kaggle account quotas and current platform limits.
+
+**Kaggle support dataset link:** Add your published dataset URL here after creating it: `https://www.kaggle.com/datasets/<your-kaggle-username>/core-mmrag-full-code`.
 
 ### B. Configure the worker notebook
 
@@ -210,7 +231,7 @@ A direct local run is **not currently documented as a supported path** by these 
 
 ### Runtime dependencies and environment
 
-The worker installs packages from `requirements_colab.txt` in the attached Kaggle project-source dataset. The implementation uses Python, PyTorch, Hugging Face Transformers, Qwen2.5-VL, SigLIP2, FAISS, bitsandbytes, pandas, NumPy, and image/data download utilities. Use the requirements file from the source dataset rather than assuming a hand-written package list will exactly reproduce the notebook environment.
+The worker installs packages from `student_core_project/requirements_colab.txt` in the attached Kaggle support dataset. The support ZIP also includes standalone source files under `student_core_project/code/`, documentation, and a supporting notebook. The worker notebook in this repository embeds its own consolidated core implementation, so its external support-dataset dependency is the requirements file and the expected support-folder layout. Use the supplied requirements file rather than assuming a hand-written package list will exactly reproduce the notebook environment.
 
 ## Reported results
 

@@ -1,0 +1,3 @@
+# Optional official evaluation dependencies vary with the E-VQA release.
+# Prefer using the evaluation_utils.py shipped with the official Encyclopedic-VQA repository.
+# The project code's EM/F1 metrics are diagnostics only.
